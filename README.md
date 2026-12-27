@@ -47,13 +47,6 @@ The Whisper speech model is downloaded once from the internet on first use; tran
 - Added audio recording.
 - Enhanced UI and error handling.
 
-## Status
-- Summaries now come from a local AI server; no API key is needed.
-- Tests: `pip install pytest` then `pytest tests` (microphone, Whisper and text-to-speech are faked, the AI server is a local stub).
-- Checked by hand with real Whisper and `llama3.1:8b` on Ollama, using a speech file in place of the microphone.
-- Not yet checked: a real microphone, LM Studio, vLLM.
-- `.github/workflows/deploy.yml` holds an error page instead of a workflow, so there is no working CI.
-
 ## Contributing
 - Fork and create a feature branch.
 - Commit and open a pull request.

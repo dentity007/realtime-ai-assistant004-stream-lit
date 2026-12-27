@@ -1,5 +1,26 @@
 # Real-Time AI Meeting Assistant
 
+<!-- current-status:start -->
+## Current status
+
+Last update applied: 2026-12-27.
+
+**Changed in this update**
+
+- Summaries come from your own OpenAI-compatible server; no cloud key is needed.
+- The recording is deleted after use, unusable model replies now show a message, and the page is served to this computer only.
+- Replaced a `.gitignore` that held a saved error page, and removed a workflow file with the same content. There is no CI.
+
+**Checked**
+
+- Python 3.12 on macOS (Apple silicon): 16 tests pass, with the microphone, Whisper and speech output faked.
+
+**Not checked**
+
+- A real microphone, LM Studio and vLLM.
+- A full run after the latest change.
+<!-- current-status:end -->
+
 ## Overview
 This is a Streamlit-based application that transcribes live audio from your microphone, summarizes meeting content, and extracts action items using a local AI model.
 

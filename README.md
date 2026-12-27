@@ -1,12 +1,12 @@
 # Real-Time AI Meeting Assistant
 
 ## Overview
-This is a Streamlit-based application that transcribes live audio from your microphone, summarizes meeting content, and extracts action items using the xAI Grok API.
+This is a Streamlit-based application that transcribes live audio from your microphone, summarizes meeting content, and extracts action items using a local AI model.
 
 ## Features
 - Records 5-second audio clips from your microphone.
 - Transcribes audio using the Whisper model.
-- Queries the xAI Grok API for summaries and action items.
+- Queries your local AI server for summaries and action items.
 - Provides text-to-speech feedback.
 
 ## Installation
@@ -15,10 +15,32 @@ This is a Streamlit-based application that transcribes live audio from your micr
 3. Create venv: `python3 -m venv venv`
 4. Activate: `source venv/bin/activate`
 5. Install: `pip install -r requirements.txt`
-6. Set API key: Create `.env` with `XAI_API_KEY=your-api-key`.
+6. Start your AI server (see [Use your own local AI](#use-your-own-local-ai)).
+
+## Use your own local AI
+Summaries and action items come from an OpenAI-compatible server that you run. The default is Ollama on the same machine (`http://localhost:11434/v1`, model `llama3.1:8b`), so transcripts are not sent to any cloud service.
+
+```bash
+ollama pull llama3.1:8b   # one time
+cp .env.example .env      # only needed to change the defaults
+```
+
+| Server | `LLM_BASE_URL` | `LLM_MODEL` |
+|--------|----------------|-------------|
+| Ollama | `http://localhost:11434/v1` | a tag from `ollama list` |
+| LM Studio | `http://localhost:1234/v1` | the model identifier it shows |
+| vLLM | `http://localhost:8000/v1` | the model name it was started with |
+
+**AI server on another machine:** set `LLM_BASE_URL=http://<ai-server-ip>:11434/v1`. Ollama only listens to its own machine unless it is started with `OLLAMA_HOST=0.0.0.0`. LM Studio has a matching "Serve on Local Network" switch. These servers have no authentication by default, so expose them on trusted networks only.
+
+The browser never contacts the AI server (the Streamlit process does), so no CORS or `OLLAMA_ORIGINS` setting is needed. `LLM_API_KEY` is only needed if your server asks for a key.
+
+A hosted OpenAI-compatible service is used only if you set it explicitly, for example `LLM_BASE_URL=https://api.x.ai/v1`, `LLM_API_KEY=<your key>` and `LLM_MODEL=grok-3`. That sends your transcripts off your network. `XAI_API_KEY` on its own is no longer read.
+
+The Whisper speech model is downloaded once from the internet on first use; transcription then runs on your machine. The recording is deleted after it is processed.
 
 ## Usage
-- Run: `streamlit run app.py`
+- Run: `streamlit run app.py --server.address localhost` (without the flag, others on your network can open the page and record from your microphone)
 - Click "Record & Analyze" to record and see results.
 
 ## Recent Updates

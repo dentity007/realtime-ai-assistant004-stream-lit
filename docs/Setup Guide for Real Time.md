@@ -14,7 +14,7 @@
 2. Install tools: `sudo apt install python3-dev python3-pip portaudio19-dev`
 3. Follow `README.md` installation.
 4. Configure audio: Check groups, test with `arecord`.
-5. API key: From https://console.x.ai.
+5. AI server: install [Ollama](https://ollama.com) and run `ollama pull llama3.1:8b` (other servers: see "Use your own local AI" in the README).
 
 ## Troubleshooting
 - ALSA errors: `pkill -9 arecord; pulseaudio -k && pulseaudio --start`
@@ -23,7 +23,7 @@
 
 ## Known Issues
 - Device index may need adjustment.
-- LLM format depends on API.
+- The model must reply with JSON; if it does not, try another `LLM_MODEL`.
 
 ## Contact
 - Via GitHub Issues.

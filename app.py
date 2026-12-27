@@ -15,11 +15,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # --- Global Constants & Initialization ---
-API_KEY = os.getenv("XAI_API_KEY")
-if not API_KEY:
-    st.error("API_KEY not found in .env file. Please set XAI_API_KEY.")
-    st.stop()
-API_URL = "https://api.x.ai/v1/chat/completions"
+# Any OpenAI-compatible server. The default is a local Ollama: nothing leaves this machine.
+LLM_BASE_URL = (os.getenv("LLM_BASE_URL") or "http://localhost:11434/v1").rstrip("/")
+LLM_MODEL = os.getenv("LLM_MODEL") or "llama3.1:8b"
+LLM_API_KEY = os.getenv("LLM_API_KEY")  # most local servers need none
+LLM_TIMEOUT_SECONDS = 120  # a local model can take a while to load on first use
 MODEL_RATE = 16000
 FILENAME = "temp_audio.wav"
 
@@ -95,28 +95,38 @@ def record_and_process():
         st.error(f"An error occurred: {e}")
     finally:
         p.terminate()
-        st.rerun()
+        if os.path.exists(FILENAME):
+            os.remove(FILENAME)  # do not keep the recording
 
 def query_llm(text):
     """Sends transcription to the LLM and returns the response."""
     prompt = f'You are a meeting assistant. Summarize the following text and extract action items. Format your response as a JSON object with two keys: "summary" and "actions". The "actions" array should contain objects with "task", "assignee", and "due" keys.\n\nText: {text}'
-    payload = {"model": "grok-3", "messages": [{"role": "user", "content": prompt}]}
-    headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
+    headers = {"Authorization": f"Bearer {LLM_API_KEY}"} if LLM_API_KEY else {}
+    payload = {"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}]}
     try:
-        response = requests.post(API_URL, json=payload, headers=headers, timeout=20)
-        response.raise_for_status()
-        data = response.json()
-        return data['choices'][0]['message']['content']
-    except Exception as e:
-        st.error(f"API Error: {e}")
+        response = requests.post(f"{LLM_BASE_URL}/chat/completions", json=payload, headers=headers, timeout=LLM_TIMEOUT_SECONDS)
+    except requests.RequestException as e:
+        st.error(f"No answer from the AI server at {LLM_BASE_URL} ({type(e).__name__}). Start it, or set LLM_BASE_URL.")
+        return ""
+    if not response.ok:
+        st.error(f"The AI server at {LLM_BASE_URL} returned HTTP {response.status_code}. Check LLM_BASE_URL, LLM_MODEL (now {LLM_MODEL}) and LLM_API_KEY.")
+        return ""
+    try:
+        return response.json()['choices'][0]['message']['content']
+    except (ValueError, KeyError, IndexError, TypeError):
+        st.error(f"Unexpected reply from the AI server. Check that LLM_BASE_URL ({LLM_BASE_URL}) is an OpenAI-compatible /v1 URL.")
         return ""
 
 def update_ui_with_summary(llm_output_str):
     """Parses the LLM response and updates the UI state."""
     try:
-        data = json.loads(llm_output_str)
-        new_summary = data.get("summary", "")
-        actions_list = data.get("actions", [])
+        # the model may wrap the JSON in prose or a code fence, and its field values are untrusted
+        data = json.loads(llm_output_str[llm_output_str.index("{"):llm_output_str.rindex("}") + 1])
+        new_summary = str(data.get("summary") or "")
+        actions_list = [
+            {column: str(item.get(column.lower()) or "") for column in ("Task", "Assignee", "Due")}
+            for item in data.get("actions") or [] if isinstance(item, dict)
+        ]
         if new_summary:
             st.session_state.summary += f" {new_summary}\n"
             tts_engine.say(new_summary)
@@ -125,7 +135,7 @@ def update_ui_with_summary(llm_output_str):
             new_actions_df = pd.DataFrame(actions_list)
             st.session_state.actions = pd.concat([st.session_state.actions, new_actions_df], ignore_index=True).drop_duplicates()
     except Exception as e:
-        st.error(f"Failed to parse or display summary: {e}")
+        st.error(f"Could not read the reply from {LLM_MODEL} (change LLM_MODEL if this repeats): {e}")
 
 # --- Streamlit UI ---
 st.title("AI Meeting Assistant")
@@ -134,5 +144,5 @@ st.markdown("Click the button, speak for 5 seconds, and get a summary.")
 if st.button("Record & Analyze (5 seconds)"):
     record_and_process()
 
-st.text_area("Summary", value=st.session_state.summary, height=200, key="summary_area")
+st.text_area("Summary", value=st.session_state.summary, height=200)
 st.dataframe(st.session_state.actions, use_container_width=True)

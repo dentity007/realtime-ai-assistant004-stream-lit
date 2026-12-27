@@ -10,3 +10,19 @@ temp_audio.*
 .streamlit/secrets.toml
 *.log
 .DS_Store
+
+# Added by repo audit
+!.env.*.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+.claude/settings.local.json
+*.py[cod]
+*.egg-info/
+/build/
+/dist/

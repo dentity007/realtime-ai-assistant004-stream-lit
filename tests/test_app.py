@@ -3,6 +3,7 @@
 Run from the repository root: pytest tests
 """
 import json
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,13 +24,15 @@ NOTES = {"summary": "Ship on Friday.", "actions": [{"task": "Ship", "assignee": 
 class StubLLM(BaseHTTPRequestHandler):
     reply = json.dumps(NOTES)
     status = 200
+    rejects_json_object = False
     seen = []
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         StubLLM.seen.append((self.path, self.headers.get("Authorization"), body))
         payload = json.dumps({"choices": [{"message": {"content": StubLLM.reply}}]}).encode()
-        self.send_response(StubLLM.status)
+        rejected = StubLLM.rejects_json_object and "response_format" in body
+        self.send_response(400 if rejected else StubLLM.status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -44,6 +47,7 @@ def llm(monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), StubLLM)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     StubLLM.reply, StubLLM.status, StubLLM.seen = json.dumps(NOTES), 200, []
+    StubLLM.rejects_json_object = False
     monkeypatch.setenv("LLM_BASE_URL", f"http://127.0.0.1:{server.server_port}/v1")
     yield StubLLM
     server.shutdown()
@@ -131,3 +135,33 @@ def test_unusable_reply_is_an_error(llm):
 def test_recording_is_deleted(llm, tmp_path):
     record()
     assert not (tmp_path / "temp_audio.wav").exists()
+
+
+@pytest.mark.parametrize("reply", [None, "", "{}", '{"Summary": "x"}', '{"summary": {"text": "x"}, "actions": []}'])
+def test_reply_without_summary_text_is_an_error(llm, reply):
+    llm.reply = reply
+    page = record()
+    assert "llama3.1:8b" in page.error[0].value
+    assert page.text_area[0].value == ""
+
+
+def test_nothing_to_summarize_is_said(llm):
+    llm.reply = json.dumps({"summary": "", "actions": []})
+    page = record()
+    assert not page.error
+    assert "nothing to summarize" in page.warning[0].value
+
+
+def test_server_that_rejects_json_object_is_asked_again_without_it(llm):
+    llm.rejects_json_object = True
+    assert record().text_area[0].value.strip() == "Ship on Friday."
+    assert ["response_format" in body for _, _, body in llm.seen] == [True, False]
+
+
+def test_streamlit_stays_on_this_machine_without_usage_statistics():
+    shown = subprocess.run(
+        [sys.executable, "-m", "streamlit", "config", "show"],
+        cwd=Path(APP).parent, capture_output=True, text=True, timeout=60, check=True,
+    ).stdout.splitlines()
+    assert 'address = "localhost"' in shown
+    assert "gatherUsageStats = false" in shown

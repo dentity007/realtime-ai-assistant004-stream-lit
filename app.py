@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # --- Global Constants & Initialization ---
-# Any OpenAI-compatible server. The default is a local Ollama: nothing leaves this machine.
+# Any OpenAI-compatible server. The default is a local Ollama, so transcripts stay on this machine.
 LLM_BASE_URL = (os.getenv("LLM_BASE_URL") or "http://localhost:11434/v1").rstrip("/")
 LLM_MODEL = os.getenv("LLM_MODEL") or "llama3.1:8b"
 LLM_API_KEY = os.getenv("LLM_API_KEY")  # most local servers need none
@@ -100,11 +100,16 @@ def record_and_process():
 
 def query_llm(text):
     """Sends transcription to the LLM and returns the response."""
-    prompt = f'You are a meeting assistant. Summarize the following text and extract action items. Format your response as a JSON object with two keys: "summary" and "actions". The "actions" array should contain objects with "task", "assignee", and "due" keys.\n\nText: {text}'
+    prompt = f'You are a meeting assistant. Summarize the following text and extract action items. Format your response as a JSON object with two keys: "summary" and "actions". The "actions" array should contain objects with "task", "assignee", and "due" keys. "summary" must be a single string.\n\nText: {text}'
     headers = {"Authorization": f"Bearer {LLM_API_KEY}"} if LLM_API_KEY else {}
-    payload = {"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}]}
+    payload = {"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}],
+               "response_format": {"type": "json_object"}}
+    url = f"{LLM_BASE_URL}/chat/completions"
     try:
-        response = requests.post(f"{LLM_BASE_URL}/chat/completions", json=payload, headers=headers, timeout=LLM_TIMEOUT_SECONDS)
+        response = requests.post(url, json=payload, headers=headers, timeout=LLM_TIMEOUT_SECONDS)
+        if response.status_code == 400:
+            del payload["response_format"]  # some servers do not accept "json_object"
+            response = requests.post(url, json=payload, headers=headers, timeout=LLM_TIMEOUT_SECONDS)
     except requests.RequestException as e:
         st.error(f"No answer from the AI server at {LLM_BASE_URL} ({type(e).__name__}). Start it, or set LLM_BASE_URL.")
         return ""
@@ -112,7 +117,10 @@ def query_llm(text):
         st.error(f"The AI server at {LLM_BASE_URL} returned HTTP {response.status_code}. Check LLM_BASE_URL, LLM_MODEL (now {LLM_MODEL}) and LLM_API_KEY.")
         return ""
     try:
-        return response.json()['choices'][0]['message']['content']
+        content = response.json()['choices'][0]['message']['content']
+        if not content:
+            st.error(f"The model {LLM_MODEL} returned an empty reply. Try again or change LLM_MODEL.")
+        return content or ""
     except (ValueError, KeyError, IndexError, TypeError):
         st.error(f"Unexpected reply from the AI server. Check that LLM_BASE_URL ({LLM_BASE_URL}) is an OpenAI-compatible /v1 URL.")
         return ""
@@ -122,11 +130,15 @@ def update_ui_with_summary(llm_output_str):
     try:
         # the model may wrap the JSON in prose or a code fence, and its field values are untrusted
         data = json.loads(llm_output_str[llm_output_str.index("{"):llm_output_str.rindex("}") + 1])
-        new_summary = str(data.get("summary") or "")
+        new_summary = data.get("summary")
+        if not isinstance(new_summary, str):
+            raise ValueError('there is no "summary" text in it')
         actions_list = [
             {column: str(item.get(column.lower()) or "") for column in ("Task", "Assignee", "Due")}
             for item in data.get("actions") or [] if isinstance(item, dict)
         ]
+        if not new_summary and not actions_list:
+            st.warning("The model found nothing to summarize in that clip.")
         if new_summary:
             st.session_state.summary += f" {new_summary}\n"
             tts_engine.say(new_summary)

@@ -1,0 +1,6 @@
+[server]
+# The app records from this machine's microphone, so do not serve it to the network.
+address = "localhost"
+
+[browser]
+gatherUsageStats = false
